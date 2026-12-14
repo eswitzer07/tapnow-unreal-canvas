@@ -1,0 +1,21 @@
+{
+  "kind": "service",
+  "id": "tapnow-canvas-status",
+  "label": "TapNow Account Status",
+  "category": "worker",
+  "capabilities": [
+    "tapnow-status"
+  ],
+  "auth": "none",
+  "version": 1,
+  "params": [],
+  "pins": [],
+  "transport": {
+    "kind": "local-worker",
+    "worker": "tapnow-canvas-status",
+    "inputs": {},
+    "outputs": {
+      "text": "text"
+    }
+  }
+}

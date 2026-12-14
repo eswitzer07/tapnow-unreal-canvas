@@ -1,0 +1,9 @@
+{
+  "kind": "model",
+  "id": "tapnow-canvas-image-model",
+  "displayName": "TapNow Seedream (TapNow account)",
+  "category": "image-generator",
+  "capabilities": [
+    "img2img"
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "kind": "service",
+  "id": "tapnow-canvas-image",
+  "label": "TapNow Seedream (TapNow account)",
+  "category": "image-generator",
+  "capabilities": [
+    "img2img"
+  ],
+  "auth": "none",
+  "version": 1,
+  "modelId": "tapnow-canvas-image-model",
+  "provider": "tapnow-canvas",
+  "paramShape": {
+    "promptRequired": true,
+    "maxPromptLength": 4000
+  },
+  "imageSlots": [
+    {
+      "key": "image",
+      "label": "Viewport snapshot",
+      "required": true,
+      "semantic": "source_image"
+    },
+    {
+      "key": "reference_2",
+      "label": "Extra reference",
+      "required": false
+    },
+    {
+      "key": "reference_3",
+      "label": "Extra reference",
+      "required": false
+    },
+    {
+      "key": "reference_4",
+      "label": "Extra reference",
+      "required": false
+    }
+  ],
+  "maxImageSlots": 4,
+  "params": [
+    {
+      "type": "select",
+      "key": "model",
+      "label": "Model",
+      "default": "seedream-5-pro",
+      "options": [
+        {
+          "value": "seedream-5-pro",
+          "label": "Seedream 5.0 Pro (1K or 2K, up to 10 references)"
+        },
+        {
+          "value": "seedream-5-lite",
+          "label": "Seedream 5.0 Lite (2K or 3K, up to 14 references)"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "resolution",
+      "label": "Resolution",
+      "default": "2K",
+      "options": [
+        {
+          "value": "1K",
+          "label": "1K (Pro only)"
+        },
+        {
+          "value": "2K",
+          "label": "2K"
+        },
+        {
+          "value": "3K",
+          "label": "3K (Lite only)"
+        }
+      ]
+    },
+    {
+      "type": "aspectRatio",
+      "key": "aspectRatio",
+      "options": [
+        "1:1",
+        "4:3",
+        "3:4",
+        "16:9",
+        "9:16",
+        "3:2",
+        "2:3",
+        "21:9"
+      ],
+      "default": "16:9"
+    },
+    {
+      "type": "number",
+      "key": "count",
+      "label": "Images",
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "default": 1,
+      "integer": true
+    }
+  ],
+  "pins": [],
+  "transport": {
+    "kind": "local-worker",
+    "worker": "tapnow-canvas-image",
+    "inputs": {
+      "prompt": "{{params.prompt}}",
+      "model": "{{params.model}}",
+      "resolution": "{{params.resolution}}",
+      "aspect_ratio": "{{params.aspectRatio}}",
+      "count": "{{params.count}}",
+      "image": "{{inputs.image}}",
+      "reference_2": "{{inputs.reference_2}}",
+      "reference_3": "{{inputs.reference_3}}",
+      "reference_4": "{{inputs.reference_4}}"
+    },
+    "outputs": {
+      "image": "image_paths"
+    }
+  }
+}

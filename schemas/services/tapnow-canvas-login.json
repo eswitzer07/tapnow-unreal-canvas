@@ -1,0 +1,21 @@
+{
+  "kind": "service",
+  "id": "tapnow-canvas-login",
+  "label": "TapNow Sign In",
+  "category": "worker",
+  "capabilities": [
+    "tapnow-login"
+  ],
+  "auth": "none",
+  "version": 1,
+  "params": [],
+  "pins": [],
+  "transport": {
+    "kind": "local-worker",
+    "worker": "tapnow-canvas-login",
+    "inputs": {},
+    "outputs": {
+      "text": "text"
+    }
+  }
+}

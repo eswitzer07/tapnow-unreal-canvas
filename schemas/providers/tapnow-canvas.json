@@ -1,0 +1,7 @@
+{
+  "kind": "provider",
+  "id": "tapnow-canvas",
+  "displayName": "TapNow",
+  "group": "TapNow",
+  "defaultAuth": "none"
+}

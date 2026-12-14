@@ -1,0 +1,24 @@
+{
+  "id": "tapnow-unreal-canvas-extension",
+  "name": "TapNow for Unreal Canvas",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "namespaces": [
+    "tapnowCanvas"
+  ],
+  "contributes": {
+    "workers": [
+      "tapnow-canvas-worker"
+    ],
+    "schemas": [
+      "tapnow-canvas-image",
+      "tapnow-canvas-login",
+      "tapnow-canvas-status"
+    ],
+    "nodeKinds": [
+      "tapnowCanvas.seedream",
+      "tapnowCanvas.login",
+      "tapnowCanvas.status"
+    ]
+  }
+}

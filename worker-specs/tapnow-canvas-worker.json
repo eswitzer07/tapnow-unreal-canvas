@@ -1,0 +1,14 @@
+{
+  "id": "tapnow-canvas-worker",
+  "displayName": "TapNow Canvas MCP",
+  "tag": "TAPNOWCANVAS",
+  "script": "tapnow_worker.py",
+  "scriptSubdir": "scripts",
+  "jobs": {
+    "tapnow-canvas-image": "image",
+    "tapnow-canvas-login": "login",
+    "tapnow-canvas-status": "status"
+  },
+  "readyTimeoutSecs": 60,
+  "stallTimeoutSecs": 900
+}

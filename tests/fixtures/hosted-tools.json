@@ -1,0 +1,73 @@
+{
+  "note": "Reconstructed on 2026-12-14 from TapNow's public connector listing and the server instructions quoted there (upload_image / create_image / get_production_result / get_tapies_balance / estimate_generation_cost). This is not a live tools/list dump: that call requires a signed-in TapNow account. The worker binds to whatever names tools/list actually returns; these properties are the ones the offline tests and the contract check use.",
+  "tools": [
+    {
+      "name": "upload_image",
+      "description": "Bring a local image or a public HTTPS image into TapNow and return an image_id. A local file is answered with an upload URL; finish by calling again with upload_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "local_file": {"type": "string"},
+          "image_url": {"type": "string"},
+          "upload_id": {"type": "string"},
+          "filename": {"type": "string"},
+          "content_type": {"type": "string"},
+          "size_bytes": {"type": "integer"},
+          "image_file": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "create_image",
+      "description": "Generate images. seedream-5-lite: 2K/3K, up to 14 references. seedream-5-pro: 1K/2K, up to 10 references. Returns node_ids and project_id immediately. Poll get_production_result. Free accounts can use seedream-5-lite only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {"type": "string"},
+          "model": {
+            "type": "string",
+            "enum": ["seedream-5-lite", "seedream-5-pro", "nano-banana-2", "gpt-image-2"]
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "enum": ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"]
+          },
+          "resolution": {"type": "string", "enum": ["1K", "2K", "3K"]},
+          "count": {"type": "integer", "minimum": 1, "maximum": 4},
+          "reference_image_ids": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["prompt"]
+      }
+    },
+    {
+      "name": "get_production_result",
+      "description": "Poll node_ids with the same project_id. Pass wait_seconds up to 45. Items with status done carry media_url and media_type.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node_ids": {"type": "array", "items": {"type": "string"}},
+          "project_id": {"type": "string"},
+          "wait_seconds": {"type": "integer"}
+        },
+        "required": ["node_ids", "project_id"]
+      }
+    },
+    {
+      "name": "get_tapies_balance",
+      "description": "Spendable Tapies for the signed-in account.",
+      "inputSchema": {"type": "object", "properties": {}}
+    },
+    {
+      "name": "estimate_generation_cost",
+      "description": "Estimate Tapies for a tool call. Nothing is generated.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {"type": "string"},
+          "arguments": {"type": "object"}
+        },
+        "required": ["tool", "arguments"]
+      }
+    }
+  ]
+}
