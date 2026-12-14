@@ -29,6 +29,8 @@ MAX_PROMPT = 4000
 MAX_BYTES = 20_000_000
 # Hosts TapNow's own pages and file CDN have used. A download on any other host is refused.
 TRUSTED_DOWNLOAD_SUFFIXES = (".tapnow.ai", ".tapnow.media", ".tapnow.art", ".tapnow.tv", ".tapnow.top")
+# Exact hosts TapNow uses for signed upload/download links (no subdomains).
+TRUSTED_EXACT_HOSTS = ("storage.googleapis.com",)
 MODELS = {
     "seedream-5-pro": {
         "label": "Seedream 5.0 Pro",
@@ -107,7 +109,7 @@ def _allowed_url(url: str, *, purpose: str) -> str:
         raise ValueError(f"TapNow returned a {purpose} link this extension will not open")
     if host == "127.0.0.1" and parts.scheme == "http":
         return url
-    trusted = host == "tapnow.ai" or any(host.endswith(suffix) for suffix in TRUSTED_DOWNLOAD_SUFFIXES)
+    trusted = host == "tapnow.ai" or host in TRUSTED_EXACT_HOSTS or any(host.endswith(suffix) for suffix in TRUSTED_DOWNLOAD_SUFFIXES)
     extra = [item.strip().lower() for item in os_extra_hosts() if item.strip()]
     trusted = trusted or any(host == item.lstrip(".") or host.endswith(item if item.startswith(".") else "." + item)
                              for item in extra)
