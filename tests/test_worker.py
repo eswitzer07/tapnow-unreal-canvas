@@ -266,6 +266,133 @@ class WorkerTests(unittest.TestCase):
                 mock.patch.object(tapnow_worker, "Client", Balance):
             self.assertEqual(tapnow_worker.Jobs(FakeJob({})).status()["text"], "Signed in to TapNow · 12 Tapies")
 
+    def _until_image(self, handler, tools=None, opener=None):
+        if opener is None:
+            def opener(request, timeout=None):
+                return FakeResponse(b"\x89PNG\r\n\x1a\nfile")
+
+        def wrapped(name, arguments):
+            if name == "get_tapies_balance":
+                return {"spendable": 10}
+            if name == "estimate_generation_cost":
+                return {"covered": True}
+            if name == "get_production_result":
+                return {"status": "done", "items": [{"status": "done", "media_type": "image",
+                                                    "media_url": "https://cdn.tapnow.ai/a.png"}]}
+            return handler(name, arguments)
+
+        job = self.job()
+        client = Scripted(tools=tools, handler=wrapped)
+        result = tapnow_worker.Jobs(job, client, sleep=lambda _s: None, opener=opener).image()
+        return job, client, result
+
+    def test_local_file_object_sends_name_and_size(self):
+        seen = {}
+
+        def handler(name, arguments):
+            if name == "upload_image":
+                seen["args"] = arguments
+                return {"image_id": "img-1"}
+            if name == "create_image":
+                return {"node_ids": ["n1"], "project_id": "p1"}
+            raise AssertionError(name)
+
+        _job, _client, _result = self._until_image(handler)
+        local = seen["args"]["local_file"]
+        self.assertEqual(local, {"file_name": "shot.png", "file_size": self.image.stat().st_size})
+        self.assertNotIn(str(self.image), json.dumps(seen["args"]))
+
+    def test_local_file_object_includes_mime_when_the_schema_asks(self):
+        tools = json.loads(json.dumps(TOOLS))
+        local = next(tool for tool in tools if tool["name"] == "upload_image")
+        local["inputSchema"]["properties"]["local_file"]["properties"]["mime_type"] = {"type": "string"}
+        seen = {}
+
+        def handler(name, arguments):
+            if name == "upload_image":
+                seen["args"] = arguments
+                return {"image_id": "img-1"}
+            if name == "create_image":
+                return {"node_ids": ["n1"], "project_id": "p1"}
+            raise AssertionError(name)
+
+        self._until_image(handler, tools=tools)
+        self.assertEqual(seen["args"]["local_file"]["mime_type"], "image/png")
+        self.assertEqual(set(seen["args"]["local_file"]), {"file_name", "file_size", "mime_type"})
+
+    def test_local_file_string_schema_sends_the_path(self):
+        tools = json.loads(json.dumps(TOOLS))
+        properties = next(tool for tool in tools if tool["name"] == "upload_image")["inputSchema"]["properties"]
+        properties["local_file"] = {"type": "string"}
+        properties["filename"] = {"type": "string"}
+        properties["content_type"] = {"type": "string"}
+        properties["size_bytes"] = {"type": "integer"}
+        seen = {}
+
+        def handler(name, arguments):
+            if name == "upload_image":
+                seen["args"] = arguments
+                return {"image_id": "img-1"}
+            if name == "create_image":
+                return {"node_ids": ["n1"], "project_id": "p1"}
+            raise AssertionError(name)
+
+        self._until_image(handler, tools=tools)
+        self.assertEqual(seen["args"]["local_file"], str(self.image))
+        self.assertEqual(seen["args"]["filename"], "shot.png")
+        self.assertEqual(seen["args"]["content_type"], "image/png")
+        self.assertEqual(seen["args"]["size_bytes"], self.image.stat().st_size)
+
+    def test_nested_upload_address_uses_method_and_headers_and_hides_tokens(self):
+        secret = "Bearer SUPERSECRETTOKEN"
+        sent = []
+
+        def handler(name, arguments):
+            if name == "upload_image" and "upload_id" in arguments:
+                return {"status": "ready"}
+            if name == "upload_image":
+                return {"upload": {
+                    "url": "http://127.0.0.1/put?X-Amz-Signature=SUPERSECRETTOKEN",
+                    "upload_id": "up-ref",
+                    "method": "POST",
+                    "headers": {"Authorization": secret, "Content-Type": "image/webp"},
+                }}
+            if name == "create_image":
+                return {"node_ids": ["n1"], "project_id": "p1"}
+            raise AssertionError(name)
+
+        def opener(request, timeout=None):
+            sent.append(request)
+            if request.get_method() == "POST":
+                return FakeResponse(b"")
+            return FakeResponse(b"\x89PNG\r\n\x1a\nfile")
+
+        job, _client, _result = self._until_image(handler, opener=opener)
+        self.assertEqual(sent[0].get_method(), "POST")
+        self.assertEqual(sent[0].get_header("Authorization"), secret)
+        self.assertEqual(sent[0].get_header("Content-type"), "image/webp")
+        create = next(arguments for name, arguments in _client.calls if name == "create_image")
+        self.assertEqual(create["reference_image_ids"], ["up-ref"])
+        logged = " ".join(stage for _frac, stage in job.ticks if isinstance(stage, str))
+        self.assertIn("TapNow upload response", logged)
+        self.assertIn("Authorization=<redacted>", logged)
+        self.assertIn("url(http://127.0.0.1)", logged)
+        self.assertNotIn("SUPERSECRETTOKEN", logged)
+
+    def test_a_refused_upload_reports_the_response_shape_without_the_secret(self):
+        def handler(name, arguments):
+            if name == "upload_image":
+                return {"token": "SUPERSECRETTOKEN", "count": 1}
+            raise AssertionError(name)
+
+        with self.assertRaises(RuntimeError) as caught:
+            self._until_image(handler)
+        message = str(caught.exception)
+        self.assertIn("Response shape:", message)
+        self.assertIn("token=<redacted>", message)
+        self.assertIn("count:int", message)
+        self.assertNotIn("SUPERSECRETTOKEN", message)
+
     def test_end_to_end_against_the_mock_server(self):
         server = Server().start()
         self.addCleanup(server.close)
@@ -280,6 +407,9 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(create["aspect_ratio"], "16:9")
         self.assertEqual(create["count"], 1)
         self.assertEqual(create["reference_image_ids"], ["img-up-1"])
+        started = next(arguments for name, arguments in server.state.calls if name == "upload_image")
+        self.assertEqual(started["local_file"], {"file_name": "shot.png", "file_size": self.image.stat().st_size})
+        self.assertNotIn(str(self.image), json.dumps(started))
         self.assertTrue(server.state.uploads[0].startswith(b"\x89PNG"))
         names = [name for name, _ in server.state.calls]
         self.assertLess(names.index("upload_image"), names.index("create_image"))

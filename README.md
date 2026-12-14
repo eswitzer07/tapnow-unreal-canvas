@@ -11,10 +11,10 @@ It needs Unreal Canvas 0.21.0 or later (plugin API 1). You need Git, a network c
 
    `https://origin.cursor.com/git/mattew-mcline/tmp-80dfdc505ac64591.git`
 
-3. Set **Release tag** to `v0.1.0` and select **Install**.
+3. Set **Release tag** to `v0.1.1` and select **Install**.
 4. Under **Installed → Plugins**, find **TapNow for Unreal Canvas** and select **Allow**.
 
-The repository is a private draft. The machine that runs Unreal Canvas needs Git credentials that can read it. An empty release tag follows the default branch. Until the install tag is what you intend, enter `v0.1.0`.
+The repository is a private draft. The machine that runs Unreal Canvas needs Git credentials that can read it. An empty release tag follows the default branch. Until the install tag is what you intend, enter `v0.1.1`.
 
 To try a copy without Git, put this folder in the plugins folder that **Settings → Extensions** names under **Plugins** (`%APPDATA%\com.epicgames.unrealcanvas\plugins` on Windows), then select **Allow**.
 
@@ -72,7 +72,7 @@ Not checked, because they need a signed-in TapNow account or Unreal Editor, neit
 
 - The browser approval, the redirect back to `127.0.0.1` with a code, and the token exchange. Registration and the sign-in page succeeded. If approval or the redirect fails, use `python scripts/tapnow_auth.py token` or `TAPNOW_ACCESS_TOKEN`, described above.
 - A live `tools/list`. The argument names in `tests/fixtures/hosted-tools.json` are reconstructed from TapNow's public connector listing and its server instructions (`upload_image`, `create_image`, `get_production_result`, `get_tapies_balance`, `estimate_generation_cost`; Seedream Pro at 1K/2K with up to 10 references, Lite at 2K/3K with up to 14; free accounts get Lite only). At run time the worker reads `tools/list` and uses the live names when it recognizes them. If it does not recognize a reference-image or local-file argument, it stops before uploading or spending Tapies and says so.
-- The exact upload response. Public instructions say a local file is uploaded with a command the client runs, then finished with `upload_id`. This plugin uploads with HTTPS PUT or POST to an `upload_url` TapNow returns. It does not run a shell command from the server. If TapNow returns only a command, the run fails and says the command was not run.
+- The exact upload response. A live run on 2026-12-14 showed that `local_file` must be an object `{file_name, file_size}`, not a path. What TapNow returns after that (the upload address, headers, and the id `create_image` should use) is still unconfirmed. The worker uploads bytes to an HTTPS address it finds in the response, then calls `upload_image` again with `upload_id` when one is present. It does not run a shell command. The card logs the response shape (keys and types, not token values) so the next mismatch is visible.
 - Download hosts other than `*.tapnow.ai`, `*.tapnow.media`, `*.tapnow.art`, `*.tapnow.tv`, and `*.tapnow.top`. Any other host is refused. Set `TAPNOW_DOWNLOAD_HOST_SUFFIXES` (comma-separated) only for a host you trust. Redirects are followed only when the target is also allowed.
 - A full run inside Unreal Editor 5.9. The manifest, schemas, worker spec, and card module follow the same plugin API 1 layout as the Meshy and Rodin Canvas extensions. They were not loaded by the editor here.
 - Wiring on the outer canvas. Epic's docs say canvas cards are not wired to each other; connect **Viewport Snapshot** to **TapNow Seedream** inside a graph. The toolshelf model is the path that creates result cards.

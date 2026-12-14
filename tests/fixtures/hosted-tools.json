@@ -1,5 +1,5 @@
 {
-  "note": "Reconstructed on 2026-12-14 from TapNow's public connector listing and the server instructions quoted there (upload_image / create_image / get_production_result / get_tapies_balance / estimate_generation_cost). This is not a live tools/list dump: that call requires a signed-in TapNow account. The worker binds to whatever names tools/list actually returns; these properties are the ones the offline tests and the contract check use.",
+  "note": "upload_image.local_file is the object form reported from a live Unreal Canvas 5.9 run on 2026-12-14: {file_name, file_size}, not a path string. The other tools are still reconstructed from TapNow's public connector listing. The worker binds to whatever tools/list returns.",
   "tools": [
     {
       "name": "upload_image",
@@ -7,12 +7,16 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "local_file": {"type": "string"},
+          "local_file": {
+            "type": "object",
+            "properties": {
+              "file_name": {"type": "string"},
+              "file_size": {"type": "integer"}
+            },
+            "required": ["file_name", "file_size"]
+          },
           "image_url": {"type": "string"},
           "upload_id": {"type": "string"},
-          "filename": {"type": "string"},
-          "content_type": {"type": "string"},
-          "size_bytes": {"type": "integer"},
           "image_file": {"type": "string"}
         }
       }

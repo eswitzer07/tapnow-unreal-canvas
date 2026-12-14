@@ -16,6 +16,35 @@ BY_NAME = {tool["name"]: tool for tool in TOOLS}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 
+def _value_problem(label: str, prop: dict, value):
+    kind = prop.get("type")
+    if kind == "string" and not isinstance(value, str):
+        return f"{label} must be a string"
+    if kind == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+        return f"{label} must be an integer"
+    if kind == "array" and not isinstance(value, list):
+        return f"{label} must be an array"
+    if kind == "object":
+        if not isinstance(value, dict):
+            return f"{label} must be an object"
+        fields = prop.get("properties") or {}
+        for required in prop.get("required") or []:
+            if required not in value:
+                return f"missing {label}.{required}"
+        for key, item in value.items():
+            if fields and key not in fields:
+                return f"unexpected argument {label}.{key}"
+            if key in fields:
+                problem = _value_problem(f"{label}.{key}", fields[key], item)
+                if problem:
+                    return problem
+        return None
+    enum = prop.get("enum")
+    if enum and value not in enum:
+        return f"{label} must be one of {enum}"
+    return None
+
+
 def schema_problem(name: str, arguments: dict) -> str | None:
     tool = BY_NAME.get(name)
     if tool is None:
@@ -28,18 +57,9 @@ def schema_problem(name: str, arguments: dict) -> str | None:
     for key, value in arguments.items():
         if key not in properties:
             return f"unexpected argument {key}"
-        kind = properties[key].get("type")
-        if kind == "string" and not isinstance(value, str):
-            return f"{key} must be a string"
-        if kind == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-            return f"{key} must be an integer"
-        if kind == "array" and not isinstance(value, list):
-            return f"{key} must be an array"
-        if kind == "object" and not isinstance(value, dict):
-            return f"{key} must be an object"
-        enum = properties[key].get("enum")
-        if enum and value not in enum:
-            return f"{key} must be one of {enum}"
+        problem = _value_problem(key, properties[key], value)
+        if problem:
+            return problem
     return None
 
 
@@ -161,12 +181,18 @@ class Handler(BaseHTTPRequestHandler):
         if name == "upload_image":
             if arguments.get("upload_id"):
                 return {"image_id": "img-" + arguments["upload_id"], "project_id": "proj-1"}
+            local = arguments.get("local_file")
+            mime = "image/png"
+            if isinstance(local, dict):
+                mime = local.get("mime_type") or local.get("content_type") or mime
+            elif isinstance(arguments.get("content_type"), str):
+                mime = arguments["content_type"]
             upload_id = f"up-{len(state.uploads) + 1}"
             return {
                 "upload_id": upload_id,
                 "upload_url": f"http://127.0.0.1:{state.port}/upload",
                 "upload_method": "PUT",
-                "upload_headers": {"Content-Type": arguments.get("content_type") or "image/png"},
+                "upload_headers": {"Content-Type": mime},
             }
         if name == "create_image":
             return {

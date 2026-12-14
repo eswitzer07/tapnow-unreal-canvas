@@ -52,7 +52,10 @@ CONTENT_TYPE_KEYS = ("content_type", "mime_type", "mime")
 SIZE_KEYS = ("size_bytes", "size")
 DATA_KEYS = ("image_file", "content_base64", "data", "base64")
 IMAGE_ID_KEYS = ("image_id", "media_id", "file_id")
-UPLOAD_URL_KEYS = ("upload_url", "put_url")
+UPLOAD_URL_KEYS = ("upload_url", "put_url", "upload_address", "presigned_url", "signed_url")
+GENERIC_URL_KEYS = ("url", "address", "href")
+UPLOAD_HEADER_KEYS = ("upload_headers", "headers")
+_SECRET_KEY_PARTS = ("token", "secret", "signature", "authorization", "password", "credential", "cookie", "session")
 DONE_STATES = {"done", "succeeded", "success", "completed", "complete"}
 FAILED_STATES = {"failed", "error", "canceled", "cancelled"}
 
@@ -360,47 +363,62 @@ class Jobs:
         arguments = {}
         local_key = _first(properties, LOCAL_FILE_KEYS)
         if local_key:
-            arguments[local_key] = str(path)
+            arguments[local_key] = _local_file_value(properties.get(local_key) or {}, path, content_type)
         else:
             import base64
             data_key = _first(properties, DATA_KEYS)
             arguments[data_key] = base64.standard_b64encode(path.read_bytes()).decode("ascii")
-        filename_key = _first(properties, FILENAME_KEYS)
-        if filename_key:
-            arguments[filename_key] = path.name
-        type_key = _first(properties, CONTENT_TYPE_KEYS)
-        if type_key:
-            arguments[type_key] = content_type
-        size_key = _first(properties, SIZE_KEYS)
-        if size_key:
-            arguments[size_key] = path.stat().st_size
+        # Top-level name, type, and size fields are separate from an object-shaped local_file.
+        if not isinstance(arguments.get(local_key), dict):
+            filename_key = _first(properties, FILENAME_KEYS)
+            if filename_key:
+                arguments[filename_key] = path.name
+            type_key = _first(properties, CONTENT_TYPE_KEYS)
+            if type_key:
+                arguments[type_key] = content_type
+            size_key = _first(properties, SIZE_KEYS)
+            if size_key:
+                arguments[size_key] = path.stat().st_size
         started = self.client.call("upload_image", arguments)
+        self._log_upload("TapNow upload response", started)
+        instructions = _upload_instructions(started)
+        if instructions["url"]:
+            self._put(instructions["url"], path, instructions)
+            upload_id = instructions["upload_id"]
+            if not upload_id:
+                image_id = _pick(started, IMAGE_ID_KEYS)
+                if image_id:
+                    self._remember_project(started)
+                    return str(image_id)
+                raise RuntimeError(
+                    "TapNow returned an upload address but no upload id or image id. Nothing was generated. "
+                    f"Response shape: {response_shape(started)}")
+            finish_key = _first(properties, UPLOAD_ID_KEYS) or "upload_id"
+            finished = self.client.call("upload_image", {finish_key: str(upload_id)})
+            self._log_upload("TapNow upload finish response", finished)
+            image_id = _pick(finished, IMAGE_ID_KEYS) or _pick(finished, UPLOAD_ID_KEYS) or upload_id
+            if not image_id:
+                raise RuntimeError(
+                    "TapNow did not return an image id after the upload. Nothing was generated. "
+                    f"Response shape: {response_shape(finished)}")
+            self._remember_project(finished)
+            self._remember_project(started)
+            return str(image_id)
+        if _text(started.get("command") or started.get("shell")):
+            raise RuntimeError(
+                "TapNow asked this computer to run a shell command to upload the viewport image. "
+                "The command was not run, and no generation was started. "
+                f"Response shape: {response_shape(started)}")
         image_id = _pick(started, IMAGE_ID_KEYS)
         if image_id:
             self._remember_project(started)
-            return image_id
-        upload_url = _pick(started, UPLOAD_URL_KEYS)
-        upload_id = _pick(started, UPLOAD_ID_KEYS)
-        if not upload_url:
-            if _text(started.get("command") or started.get("shell")):
-                raise RuntimeError(
-                    "TapNow asked this computer to run a shell command to upload the viewport image. "
-                    "The command was not run, and no generation was started.")
-            raise RuntimeError("TapNow did not return an image id or an upload URL for the viewport image. "
-                               "Nothing was generated.")
-        self._put(upload_url, path, started)
-        if not upload_id:
-            image_id = _pick(started, IMAGE_ID_KEYS)
-            if image_id:
-                return str(image_id)
-            raise RuntimeError("TapNow accepted the upload but did not return an image id. Nothing was generated.")
-        finish_key = _first(properties, UPLOAD_ID_KEYS) or "upload_id"
-        finished = self.client.call("upload_image", {finish_key: upload_id})
-        image_id = _pick(finished, IMAGE_ID_KEYS)
-        if not image_id:
-            raise RuntimeError("TapNow did not return an image id after the upload. Nothing was generated.")
-        self._remember_project(finished)
-        return str(image_id)
+            return str(image_id)
+        raise RuntimeError(
+            "TapNow did not return an image id or an upload URL for the viewport image. Nothing was generated. "
+            f"Response shape: {response_shape(started)}")
+
+    def _log_upload(self, label: str, payload: dict) -> None:
+        self.tick(f"{label} {response_shape(payload)}", 0.1)
 
     def _remember_project(self, payload: dict) -> None:
         project = payload.get("project_id") or payload.get("projectId")
@@ -410,16 +428,20 @@ class Jobs:
         if isinstance(url, str) and url and not self.project_url:
             self.project_url = url
 
-    def _put(self, url: str, path: Path, started: dict) -> None:
+    def _put(self, url: str, path: Path, instructions: dict) -> None:
         url = _allowed_url(url, purpose="upload")
-        method = _text(started.get("upload_method") or started.get("method") or "PUT").upper()
+        method = instructions.get("method") or "PUT"
         if method not in ("PUT", "POST"):
-            raise RuntimeError("TapNow returned an upload this extension will not perform. Nothing was generated.")
-        headers = {str(key): str(value) for key, value in (started.get("upload_headers") or {}).items()
-                   if isinstance(key, str)}
-        headers.setdefault("Content-Type", _image_type(path))
+            raise RuntimeError(
+                f"TapNow returned upload method {method}, which this extension will not perform. Nothing was generated.")
+        headers = dict(instructions.get("headers") or {})
+        if not any(key.lower() == "content-type" for key in headers):
+            headers["Content-Type"] = instructions.get("content_type") or _image_type(path)
         data = path.read_bytes()
-        headers.setdefault("Content-Length", str(len(data)))
+        for key in list(headers):
+            if key.lower() == "content-length":
+                del headers[key]
+        headers["Content-Length"] = str(len(data))
         request = Request(url, data=data, headers=headers, method=method)
         try:
             with self.opener(request, timeout=120) as response:
@@ -566,6 +588,142 @@ def _pick(payload: dict, keys: tuple[str, ...]):
         if value not in (None, ""):
             return value
     return None
+
+
+def _local_file_value(prop: dict, path: Path, content_type: str):
+    """The ``local_file`` argument the live schema asks for.
+
+    The TapNow server rejects a bare path. It wants an object ``{"file_name", "file_size"}``, plus a mime field
+    when the schema lists one. A string is sent only when the schema's type is string.
+    """
+    if not isinstance(prop, dict):
+        prop = {}
+    if prop.get("type") == "string":
+        return str(path)
+    fields = prop.get("properties") if isinstance(prop.get("properties"), dict) else {}
+    if not fields:
+        return {"file_name": path.name, "file_size": path.stat().st_size}
+    value = {}
+    name_key = _first(fields, ("file_name", "filename", "name"))
+    size_key = _first(fields, ("file_size", "size_bytes", "size"))
+    mime_key = _first(fields, CONTENT_TYPE_KEYS + ("media_type",))
+    if name_key:
+        value[name_key] = path.name
+    if size_key:
+        value[size_key] = path.stat().st_size
+    if mime_key:
+        value[mime_key] = content_type
+    if not value:
+        names = ", ".join(sorted(fields)) or "none"
+        raise RuntimeError(
+            "TapNow's local_file object has no file name, size, or type field this extension recognizes "
+            f"({names}). Nothing was uploaded.")
+    return value
+
+
+def _secret_key(key: str) -> bool:
+    low = str(key).lower()
+    return any(part in low for part in _SECRET_KEY_PARTS)
+
+
+def response_shape(value, depth: int = 0) -> str:
+    """Keys and value kinds only. URLs keep their host. Token-like fields are redacted."""
+    if depth > 4:
+        return "..."
+    if isinstance(value, dict):
+        parts = []
+        for key, item in value.items():
+            if _secret_key(key):
+                parts.append(f"{key}=<redacted>")
+            else:
+                parts.append(f"{key}:{response_shape(item, depth + 1)}")
+        return "{" + ", ".join(parts) + "}"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        return f"[{len(value)}:{response_shape(value[0], depth + 1)}]"
+    if isinstance(value, str):
+        if value.startswith(("http://", "https://")):
+            parts = urlsplit(value)
+            return f"url({parts.scheme}://{parts.hostname or ''})"
+        return f"str({len(value)})"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if value is None:
+        return "null"
+    return type(value).__name__
+
+
+def _header_map(obj: dict) -> dict:
+    raw = None
+    for key in UPLOAD_HEADER_KEYS:
+        if isinstance(obj.get(key), dict):
+            raw = obj[key]
+            break
+    if not raw:
+        return {}
+    return {str(key): str(item) for key, item in raw.items() if isinstance(key, str)}
+
+
+def _generic_url_ok(obj: dict) -> bool:
+    return any(key in obj for key in ("upload_id", "upload_headers", "headers", "method", "upload_method", "http_method"))
+
+
+def _http_url(obj: dict, *, generic: bool) -> str | None:
+    found = _pick(obj, UPLOAD_URL_KEYS)
+    if isinstance(found, str) and found.startswith(("http://", "https://")):
+        return found
+    if not generic:
+        return None
+    found = _pick(obj, GENERIC_URL_KEYS)
+    if isinstance(found, str) and found.startswith(("http://", "https://")):
+        return found
+    return None
+
+
+def _upload_instructions(payload: dict) -> dict:
+    """Pull the upload URL, id, method, and headers out of a tool result, including one level of nesting."""
+    found = None
+
+    def consider(obj: dict, generic: bool) -> None:
+        nonlocal found
+        if found is not None:
+            return
+        url = _http_url(obj, generic=generic)
+        if url:
+            found = (obj, url)
+
+    if isinstance(payload, dict):
+        consider(payload, _generic_url_ok(payload))
+        if found is None:
+            for key, value in payload.items():
+                nested = []
+                if isinstance(value, dict):
+                    nested = [value]
+                elif isinstance(value, list):
+                    nested = [item for item in value if isinstance(item, dict)]
+                for obj in nested:
+                    consider(obj, _generic_url_ok(obj) or "upload" in str(key).lower())
+                    if found is not None:
+                        break
+                if found is not None:
+                    break
+    if found is None:
+        return {"url": None, "upload_id": _pick(payload, UPLOAD_ID_KEYS) if isinstance(payload, dict) else None,
+                "method": "PUT", "headers": {}, "content_type": None}
+    obj, url = found
+    method = _text(obj.get("upload_method") or obj.get("http_method") or obj.get("method")
+                   or payload.get("upload_method") or payload.get("method") or "PUT").upper()
+    headers = _header_map(obj) or _header_map(payload)
+    content_type = _text(obj.get("content_type") or obj.get("mime_type") or payload.get("content_type")
+                         or payload.get("mime_type")) or None
+    upload_id = _pick(obj, UPLOAD_ID_KEYS) or _pick(payload, UPLOAD_ID_KEYS)
+    return {"url": url, "upload_id": None if upload_id is None else str(upload_id), "method": method,
+            "headers": headers, "content_type": content_type}
 
 
 def _items(result: dict) -> list:
